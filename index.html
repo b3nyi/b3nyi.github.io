@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<meta name="theme-color" content="#1f6f5c">
+<title>Mi gimnasio</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<style>
+:root{--bg:#f5f6f4;--card:#fff;--tx:#17201d;--mut:#66736e;--ac:#1f6f5c;--ln:#dde3e0}
+@media(prefers-color-scheme:dark){:root{--bg:#101513;--card:#1a211e;--tx:#e8eeeb;--mut:#93a29c;--ac:#4fbfa0;--ln:#2b3531}}
+*{box-sizing:border-box}
+body{margin:0;font:16px/1.4 system-ui,sans-serif;background:var(--bg);color:var(--tx);padding:16px 16px 90px;max-width:640px;margin-inline:auto}
+h1{font-size:1.4rem;margin:4px 0 12px}h2{font-size:1.05rem;margin:0 0 8px}
+.card{background:var(--card);border:1px solid var(--ln);border-radius:12px;padding:12px;margin-bottom:12px}
+input,select,button{font:inherit;color:inherit;border:1px solid var(--ln);border-radius:8px;padding:9px;background:var(--card);max-width:100%}
+input{width:100%}button{cursor:pointer}
+button.p{background:var(--ac);border-color:var(--ac);color:var(--bg)}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px}.row>.g{flex:1;min-width:0}
+.mut{color:var(--mut);font-size:.9rem}
+iframe,video{width:100%;aspect-ratio:16/9;border:0;border-radius:8px;margin-top:8px;background:#000}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--card);border-top:1px solid var(--ln)}
+nav button{flex:1;border:0;border-radius:0;padding:14px 4px}nav button.on{color:var(--ac);font-weight:700}
+summary{cursor:pointer;font-weight:600}
+a{color:var(--ac)}
+</style>
+</head>
+<body>
+<main id="app"></main>
+<nav id="nav"></nav>
+<script>
+const KEY='migym-v1';
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+const today=()=>{const d=new Date();return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
+const ex=(name,sets='3',reps='')=>({id:uid(),name,sets,reps,kg:'',url:''});
+const seed=()=>({days:[
+ {id:uid(),name:'Lunes · Push',ex:[ex('Press banca con mancuernas'),ex('Press inclinado'),ex('Press militar'),ex('Aperturas'),ex('Press francés'),ex('Extensión unilateral en polea','3','12'),ex('Elevaciones laterales en polea','4')]},
+ {id:uid(),name:'Martes · Pull',ex:[ex('Remo con barra apoyado en banco'),ex('Pulldown'),ex('Curl en polea'),ex('Curl martillo')]},
+ {id:uid(),name:'Miércoles · Legs A',ex:[ex('Puente de glúteos con peso'),ex('Gemelos','3','10-15')]},
+ {id:uid(),name:'Viernes · Upper',ex:[ex('Fondos'),ex('Extensión por encima de la cabeza en polea','3','12'),ex('Elevaciones laterales en polea','4')]},
+ {id:uid(),name:'Sábado · Legs B',ex:[ex('Sentadilla búlgara')]}
+],food:[]});
+let S;try{S=JSON.parse(localStorage.getItem(KEY))}catch(e){}
+S=S||seed();
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){alert('No se han podido guardar los datos')}};
+
+/* vídeos propios en IndexedDB */
+const db=new Promise((ok,no)=>{const r=indexedDB.open('migym',1);r.onupgradeneeded=()=>r.result.createObjectStore('v');r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
+const idb=async(mode,fn)=>{const d=await db;return new Promise((ok,no)=>{const t=d.transaction('v',mode),r=fn(t.objectStore('v'));t.oncomplete=()=>ok(r.result);t.onerror=t.onabort=()=>no(t.error)})};
+
+const ytId=u=>(String(u).match(/(?:youtu\.be\/|[?&]v=|shorts\/|embed\/)([\w-]{11})/)||[])[1];
+
+let tab='rut',open=null,results=[],msg='',date=today();
+function render(){
+ $('#nav').innerHTML=[['rut','Rutinas'],['com','Calorías'],['aj','Copia']].map(([k,n])=>`<button data-a="tab" data-k="${k}" class="${tab==k?'on':''}">${n}</button>`).join('');
+ $('#app').innerHTML=tab=='rut'?rutinas():tab=='com'?comida():ajustes();
+ if(tab=='rut')loadVideos();
+}
+function rutinas(){
+ return '<h1>Mis rutinas</h1>'+S.days.map(d=>`<details class="card" data-d="${d.id}" ${open==d.id?'open':''}><summary>${esc(d.name)} <span class="mut">(${d.ex.length})</span></summary>
+ ${d.ex.map(e=>{const y=ytId(e.url);return `<div class="card" style="margin-top:12px" data-e="${e.id}">
+  <b>${esc(e.name)}</b>
+  <div class="row">${[['sets','Series'],['reps','Reps'],['kg','Kg']].map(([f,n])=>`<label class="g mut">${n}<input data-f="${f}" value="${esc(e[f])}"></label>`).join('')}</div>
+  ${y?`<iframe src="https://www.youtube-nocookie.com/embed/${y}" allowfullscreen loading="lazy"></iframe>`:''}
+  <video controls playsinline hidden data-v="${e.id}"></video>
+  <div class="row"><input class="g" data-f="url" placeholder="Pega un enlace de YouTube" value="${esc(e.url)}"></div>
+  <div class="row"><a target="_blank" rel="noopener" href="https://www.youtube.com/results?search_query=${encodeURIComponent(e.name+' técnica')}">Buscar en YouTube</a></div>
+  <label class="mut">O sube tu propio vídeo<input type="file" accept="video/*" data-file="${e.id}"></label>
+  <div class="row"><button data-a="delv" data-id="${e.id}">Quitar vídeo subido</button><button data-a="dele" data-id="${e.id}">Borrar ejercicio</button></div></div>`}).join('')}
+ <div class="row"><input class="g" id="n-${d.id}" placeholder="Nuevo ejercicio"><button class="p" data-a="adde" data-id="${d.id}">Añadir</button></div>
+ <div class="row"><button data-a="deld" data-id="${d.id}">Borrar día</button></div></details>`).join('')+
+ '<div class="row"><input class="g" id="nd" placeholder="Nuevo día o rutina"><button class="p" data-a="addd">Crear</button></div>';
+}
+async function loadVideos(){
+ for(const v of document.querySelectorAll('video[data-v]')){
+  try{const b=await idb('readonly',s=>s.get(v.dataset.v));if(b){v.src=URL.createObjectURL(b);v.hidden=false}}catch(e){}
+ }
+}
+function comida(){
+ const list=S.food.filter(f=>f.date==date);
+ const sum=k=>Math.round(list.reduce((a,f)=>a+f[k]*f.g/100,0));
+ return `<h1>Calorías</h1><input type="date" id="date" value="${date}">
+ <div class="card" style="margin-top:12px"><h2>${sum('kcal')} kcal</h2><div class="mut">Proteína ${sum('p')} g · Carbohidratos ${sum('c')} g · Grasa ${sum('f')} g</div>
+ ${list.map(f=>`<div class="row"><span class="g">${esc(f.name)}<br><span class="mut">${f.g} g · ${Math.round(f.kcal*f.g/100)} kcal</span></span><button data-a="delf" data-id="${f.id}" aria-label="Borrar">✕</button></div>`).join('')}</div>
+ <div class="card"><h2>Añadir alimento</h2>
+ <div class="row"><input class="g" id="q" placeholder="Nombre o código de barras" enterkeyhint="search"><button class="p" data-a="search">Buscar</button></div>
+ ${'BarcodeDetector' in window?'<label class="mut">Foto del código de barras<input type="file" accept="image/*" capture="environment" id="scan"></label>':''}
+ <div class="mut" role="status">${esc(msg)}</div>
+ ${results.map((r,i)=>`<div class="card" style="margin-top:8px"><b>${esc(r.name)}</b><div class="mut">${Math.round(r.kcal)} kcal por 100 g</div><div class="row"><input class="g" type="number" min="1" inputmode="decimal" id="g${i}" placeholder="Gramos"><button data-a="addf" data-i="${i}">Añadir</button></div></div>`).join('')}
+ <div class="mut">Datos de <a href="https://es.openfoodfacts.org" target="_blank" rel="noopener">Open Food Facts</a> (ODbL). Puede haber errores: compara con la etiqueta.</div></div>
+ <details class="card"><summary>Añadir a mano</summary><div class="row"><input id="mn" placeholder="Nombre"><input id="mk" type="number" placeholder="kcal por 100 g"><input id="mg" type="number" placeholder="Gramos"><button data-a="manual">Añadir</button></div></details>`;
+}
+function ajustes(){
+ return `<h1>Copia de seguridad</h1><div class="card"><p>Tus datos se guardan solo en este navegador. Descarga una copia de vez en cuando. Los vídeos subidos no van incluidos.</p>
+ <div class="row"><button class="p" data-a="export">Descargar copia</button></div>
+ <label class="mut">Restaurar copia<input type="file" accept=".json,application/json" id="imp"></label></div>`;
+}
+function parse(p){
+ const n=p.nutriments||{};let k=n['energy-kcal_100g'];
+ if(k==null&&n['energy_100g']!=null)k=n['energy_100g']/4.184;
+ if(k==null||isNaN(k))return null;
+ return {name:[p.product_name,p.brands].filter(Boolean).join(' · ')||'Sin nombre',kcal:+k,p:+n.proteins_100g||0,c:+n.carbohydrates_100g||0,f:+n.fat_100g||0};
+}
+async function search(q){
+ q=q.trim();if(!q)return;
+ results=[];msg='Buscando…';render();
+ const base='https://world.openfoodfacts.org/',fields='fields=product_name,brands,nutriments';
+ const code=/^\d{8,14}$/.test(q);
+ try{
+  const r=await fetch(code?`${base}api/v2/product/${q}.json?${fields}`:`${base}cgi/search.pl?search_terms=${encodeURIComponent(q)}&search_simple=1&action=process&json=1&page_size=15&lc=es&${fields}`);
+  if(!r.ok&&r.status!=404)throw new Error(r.status);
+  const j=await r.json();
+  results=(code?(j.product?[j.product]:[]):j.products||[]).map(parse).filter(Boolean);
+  msg=results.length?'':'Sin resultados con calorías.';
+ }catch(e){msg='Open Food Facts no responde. Prueba en un minuto o añádelo a mano.'}
+ render();
+}
+const addFood=(x,g)=>{if(!(g>0))return alert('Indica los gramos');S.food.push({id:uid(),date,g,name:x.name,kcal:x.kcal,p:x.p,c:x.c,f:x.f});save();render()};
+const allEx=()=>S.days.flatMap(d=>d.ex);
+const dropVideo=id=>idb('readwrite',s=>s.delete(id)).catch(()=>{});
+
+document.addEventListener('click',async ev=>{
+ const b=ev.target.closest('[data-a]');if(!b)return;
+ const {a,id,k,i}=b.dataset;
+ if(a=='tab'){tab=k;msg=''}
+ else if(a=='addd'){const n=$('#nd').value.trim();if(!n)return;const d={id:uid(),name:n,ex:[]};S.days.push(d);open=d.id}
+ else if(a=='adde'){const n=$('#n-'+id).value.trim();if(!n)return;S.days.find(d=>d.id==id).ex.push(ex(n))}
+ else if(a=='dele'){if(!confirm('¿Borrar ejercicio?'))return;S.days.forEach(d=>d.ex=d.ex.filter(e=>e.id!=id));dropVideo(id)}
+ else if(a=='deld'){if(!confirm('¿Borrar este día entero?'))return;S.days.find(d=>d.id==id).ex.forEach(e=>dropVideo(e.id));S.days=S.days.filter(d=>d.id!=id)}
+ else if(a=='delv'){if(!confirm('¿Quitar el vídeo subido?'))return;await dropVideo(id)}
+ else if(a=='search')return search($('#q').value);
+ else if(a=='addf')return addFood(results[i],+$('#g'+i).value);
+ else if(a=='manual'){const name=$('#mn').value.trim(),kcal=+$('#mk').value;if(!name||!$('#mk').value)return alert('Falta nombre o kcal');return addFood({name,kcal,p:0,c:0,f:0},+$('#mg').value)}
+ else if(a=='delf')S.food=S.food.filter(f=>f.id!=id);
+ else if(a=='export'){const l=document.createElement('a');l.href=URL.createObjectURL(new Blob([JSON.stringify(S)],{type:'application/json'}));l.download='mi-gimnasio-'+today()+'.json';l.click();return}
+ save();render();
+});
+document.addEventListener('toggle',e=>{const d=e.target.dataset?.d;if(d){if(e.target.open)open=d;else if(open==d)open=null}},true);
+document.addEventListener('keydown',e=>{if(e.key=='Enter'&&e.target.id=='q')search(e.target.value)});
+document.addEventListener('change',async ev=>{
+ const t=ev.target;
+ if(t.dataset.f){const e=allEx().find(x=>x.id==t.closest('[data-e]').dataset.e);e[t.dataset.f]=t.value;save();if(t.dataset.f=='url')render()}
+ else if(t.dataset.file&&t.files[0]){try{await idb('readwrite',s=>s.put(t.files[0],t.dataset.file));render()}catch(e){alert('No cabe el vídeo o no se ha podido guardar')}}
+ else if(t.id=='date'){date=t.value||today();render()}
+ else if(t.id=='scan'&&t.files[0]){try{const c=await new BarcodeDetector({formats:['ean_13','ean_8','upc_a','upc_e']}).detect(await createImageBitmap(t.files[0]));if(c[0])return search(c[0].rawValue);msg='No veo el código. Prueba otra foto o escríbelo.'}catch(e){msg='No se puede leer aquí. Escribe el número.'}render()}
+ else if(t.id=='imp'&&t.files[0]){try{const j=JSON.parse(await t.files[0].text());if(!Array.isArray(j.days)||!Array.isArray(j.food))throw 0;if(!confirm('Se sustituirán los datos actuales. ¿Seguir?'))return;const safe=x=>String(x).replace(/[^\w-]/g,'');j.days.forEach(d=>{d.id=safe(d.id);d.ex.forEach(e=>e.id=safe(e.id))});j.food.forEach(f=>{f.id=safe(f.id);['g','kcal','p','c','f'].forEach(k=>f[k]=+f[k]||0)});S=j;save();tab='rut';render()}catch(e){alert('El archivo no es una copia válida')}}
+});
+render();
+</script>
+</body>
+</html>
